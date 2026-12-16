@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.sqlite*
+.env
+.env.*
+*.log
+*.db*
+*.pem
+*.key
+*.p12
+*.pfx
+*.plist
+.auth/
+auth.json
+credentials.json
+*.local
+.DS_Store
