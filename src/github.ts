@@ -26,6 +26,12 @@ type Commit = {
   author: User | null;
   commit: { message: string; committer: { date: string } };
 };
+type Contribution = {
+  html_url: string;
+  title: string;
+  body: string | null;
+  pull_request: { merged_at: string };
+};
 type File = { filename: string; additions: number; deletions: number };
 
 async function get<T>(path: string): Promise<T> {
@@ -106,7 +112,7 @@ export async function discover(
         evidence: evidence(p.body ?? "", files),
       });
     }
-    const query = new URLSearchParams({ sha: r.default_branch, author: login, since: start });
+    const query = new URLSearchParams({ sha: r.default_branch, since: start });
     for await (const c of list<Commit>(`${api}/commits?${query}`)) {
       const id = `${url}/commit/${c.sha}`;
       const { message, committer } = c.commit;
@@ -123,6 +129,27 @@ export async function discover(
         evidence: evidence(message, files),
       });
     }
+  }
+  const q = `is:pr is:merged is:public author:${login} -user:${login} merged:>=${start}`;
+  const search = new URLSearchParams({ q, per_page: "100" });
+  const found = await get<{
+    total_count: number;
+    incomplete_results: boolean;
+    items: Contribution[];
+  }>(`search/issues?${search}`);
+  if (found.incomplete_results || found.total_count > found.items.length)
+    throw new Error("Incomplete contribution search; retry or use fewer days");
+  for (const p of found.items) {
+    const [owner, repo, , number] = new URL(p.html_url).pathname.slice(1).split("/");
+    if (seen.has(p.html_url) || (only !== undefined && repo !== only)) continue;
+    const files = await get<File[]>(`repos/${owner}/${repo}/pulls/${number}/files?per_page=20`);
+    result.push({
+      id: p.html_url,
+      repo,
+      date: p.pull_request.merged_at.slice(0, 10),
+      title: p.title.slice(0, 200),
+      evidence: evidence(p.body ?? "", files),
+    });
   }
   return result;
 }

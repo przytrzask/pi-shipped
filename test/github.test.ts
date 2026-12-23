@@ -31,6 +31,18 @@ const commit = (sha: string) => ({
 const file = { filename: "README.md", additions: 2, deletions: 1, patch: "not evidence" };
 const url = "https://github.com/me/portfolio";
 
+const contribution = (repo: string, number: number) => ({
+  html_url: `https://github.com/them/${repo}/pull/${number}`,
+  title: "Add a menu item",
+  body: null,
+  pull_request: { merged_at: date },
+});
+const found = (...items: ReturnType<typeof contribution>[]) => ({
+  total_count: items.length,
+  incomplete_results: false,
+  items,
+});
+
 function mockGitHub(t: TestContext, responses: Record<string, unknown>) {
   const path = process.env.PATH;
   process.env.PATH = "";
@@ -51,9 +63,14 @@ function mockGitHub(t: TestContext, responses: Record<string, unknown>) {
       const key = pathname.replace(/^\/repos\/me\/portfolio\/|^\//, "");
       if (key === "commits") {
         assert.equal(searchParams.get("sha"), "trunk");
-        assert.equal(searchParams.get("author"), "me");
+        assert.equal(searchParams.has("author"), false);
         assert.equal(searchParams.get("since"), "2026-04-01T00:00:00.000Z");
       }
+      if (key === "search/issues")
+        assert.equal(
+          searchParams.get("q"),
+          "is:pr is:merged is:public author:me -user:me merged:>=2026-04-01T00:00:00.000Z",
+        );
       if (key === "user") return done(null, JSON.stringify(user));
       assert.ok(Object.hasOwn(responses, key), `unexpected request: ${args[3]}`);
       const value = responses[key];
@@ -80,10 +97,15 @@ test("collects only public owned nonfork work, skipping seen, generated and PR-c
       { ...pull, number: 5, user: null },
     ],
     "pulls/1/files": [file],
-    commits: ["direct", "merge", "seen-merge", "seen", "part", "pi-shipped: add entry"].map(commit),
+    commits: [
+      ...["direct", "merge", "seen-merge", "seen", "part", "pi-shipped: add entry"].map(commit),
+      { ...commit("other"), author: { login: "them" } },
+      { ...commit("unknown"), author: null },
+    ],
     "commits/part/pulls": [pull],
     "commits/direct/pulls": [],
     "commits/direct": { files: Array(200).fill(file) },
+    "search/issues": found(),
   });
   const items = await discover("2026-04-01", new Set([`${url}/pull/2`, `${url}/commit/seen`]));
   assert.deepEqual(
@@ -110,4 +132,34 @@ test("limits requests to the selected short name and propagates API failures", a
     commits: new Error("403"),
   });
   await assert.rejects(discover("2026-04-01", new Set(), "portfolio"), /403/);
+});
+
+test("collects merged pull requests to other people's public repos, skipping seen and unselected ones", async (t) => {
+  mockGitHub(t, {
+    "users/me/repos": [],
+    "search/issues": found(
+      contribution("bark", 71),
+      contribution("bark", 72),
+      contribution("other", 1),
+    ),
+    "repos/them/bark/pulls/71/files": [file],
+  });
+  const seen = new Set(["https://github.com/them/bark/pull/72"]);
+  assert.deepEqual(await discover("2026-04-01", seen, "bark"), [
+    {
+      id: "https://github.com/them/bark/pull/71",
+      repo: "bark",
+      date: "2026-04-04",
+      title: "Add a menu item",
+      evidence: "README.md +2 -1",
+    },
+  ]);
+});
+
+test("rejects a truncated or incomplete contribution search", async (t) => {
+  for (const partial of [{ total_count: 101 }, { incomplete_results: true }]) {
+    mockGitHub(t, { "users/me/repos": [], "search/issues": { ...found(), ...partial } });
+    await assert.rejects(discover("2026-04-01", new Set()), /Incomplete contribution search/);
+    t.mock.restoreAll();
+  }
 });

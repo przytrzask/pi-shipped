@@ -16,7 +16,7 @@ pnpm shipped pending
 pnpm shipped history
 ```
 
-`--discover-only` lists dates and proof URLs without model calls. `--dry-run` calls the model but doesn't save drafts, conversations or processing decisions. Default: last seven rolling days, all public non-fork repos owned by the authenticated user. Backfill with `sweep --days 30` (1–90). Run a backfill after long interruptions. Large histories can hit GitHub rate limits; narrow the window or select a repo by short name.
+`--discover-only` lists dates and proof URLs without model calls. `--dry-run` calls the model but doesn't save drafts, conversations or processing decisions. Default: last seven rolling days, all public non-fork repos owned by the authenticated user, plus their merged PRs to other people's public repos. Backfill with `sweep --days 30` (1–90). Run a backfill after long interruptions. Large histories can hit GitHub rate limits; narrow the window or select a repo by short name.
 
 Review the exact text, claims and proof URLs in `pending`. Each accomplishment has a content key. Use these commands with real keys:
 
@@ -48,6 +48,6 @@ Install and remove are alternatives. Install only after a successful manual swee
 
 ## Data and recovery
 
-GitHub CLI collects your merged PRs and direct default-branch commits, omitting commits already covered by your merged PRs. Public titles, truncated descriptions/messages, changed filenames and line counts plus curated context and editorial examples are sent to the model. No raw patches, private repositories or checkout source are requested. Use only with public-safe metadata. The model has no tools. The program binds its source indices to GitHub dates and URLs and rejects malformed output. Review remains necessary.
+GitHub CLI collects your merged PRs and direct default-branch commits, omitting commits already covered by your merged PRs. In repos you don't own it collects only your merged PRs. Public titles, truncated descriptions/messages, changed filenames and line counts plus curated context and editorial examples are sent to the model. No raw patches, private repositories or checkout source are requested. Use only with public-safe metadata. The model has no tools. The program binds its source indices to GitHub dates and URLs and rejects malformed output. Review remains necessary.
 
 State lives in `~/.local/state/pi-shipped/` (`SHIPPED_STATE` to override). A transaction records the batch and draft together. Unfinished evidence waits for new activity in its repo. Previously processed URLs don't trigger model calls. Each repository prompt has a separate durable SQLite session and stable request ID so an identical interrupted batch can reuse work. Changed inputs produce new prompts. Terminal model errors or invalid output are retried on the next sweep. Keep state and logs private; deleting state forgets decisions and can cause duplicate proposals.
