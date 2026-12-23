@@ -7,7 +7,7 @@ import { answer } from "./agent.js";
 import { digest } from "./core.js";
 import { discover } from "./github.js";
 import { Ledger, context } from "./ledger.js";
-import { publish } from "./publish.js";
+import { artifactResolver, publish } from "./publish.js";
 
 const usage = `pnpm shipped sweep [--days 7] [--repo portfolio] [--dry-run | --discover-only]
 pnpm shipped pending | history | approve <key[,key...]> | reject <key[,key...]>
@@ -48,18 +48,20 @@ async function main() {
   const ledger = new Ledger(dry && !existsSync(path) ? undefined : path);
   try {
     if (!dry) ledger.migrate();
+    const preview = cmd === "queue" || cmd === "pending" ? artifactResolver(portfolio) : String;
     if (cmd === "queue") {
       const drafts = ledger
         .drafts()
         .filter((row) => row.status === "pending")
-        .map(({ key, markdown }) => ({ key, markdown }));
+        .map(({ key, markdown }) => ({ key, markdown: preview(String(markdown)) }));
       console.log(JSON.stringify({ seen: ledger.seen().size, drafts }));
       return;
     }
     if (cmd === "pending" || cmd === "history") {
       for (const row of ledger.drafts()) {
         if (cmd === "history") console.log(row.created, row.status, row.key);
-        else if (row.status === "pending") console.log(row.key, "\n" + row.markdown);
+        else if (row.status === "pending")
+          console.log(row.key, "\n" + preview(String(row.markdown)));
       }
       return;
     }
@@ -119,7 +121,7 @@ async function main() {
       },
       dry,
     );
-    console.log(text || "No draft. Nothing ready to ship.");
+    console.log(text ? artifactResolver(portfolio)(text) : "No draft. Nothing ready to ship.");
     if (text && !dry) console.log("Review individual drafts with pnpm shipped pending.");
   } finally {
     ledger.db.close();

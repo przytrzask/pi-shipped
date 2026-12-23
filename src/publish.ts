@@ -9,11 +9,30 @@ const remote =
   /^(?:(?:https:\/\/|ssh:\/\/git@)github\.com\/|git@github\.com:)przytrzask\/portfolio(?:\.git)?$/;
 
 function run(cwd: string, command: string, ...args: string[]) {
-  return childProcess.execFileSync(command, args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  try {
+    return childProcess.execFileSync(command, args, {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: "pipe",
+    });
+  } catch (error) {
+    if (command === "pnpm" && error instanceof Error && "stdout" in error && error.stdout) {
+      throw new Error(`${error.message}\n${String(error.stdout).slice(-4000)}`, { cause: error });
+    }
+    throw error;
+  }
+}
+
+export function artifactResolver(portfolio: string) {
+  const record: { artifacts: { name: string }[] } = JSON.parse(
+    readFileSync(join(portfolio, "portfolio.json"), "utf8"),
+  );
+  const names = new Set(record.artifacts.map((a) => a.name));
+  return (markdown: string) =>
+    markdown.replace(/^- Portfolio artifact: (.+)$/gm, (line, name: string) =>
+      names.has(name) ? line : "- Portfolio artifact: new",
+    );
 }
 
 export function publish(portfolio: string, markdown: string, key: string): void {
@@ -27,7 +46,6 @@ export function publish(portfolio: string, markdown: string, key: string): void 
   ) {
     throw new Error("Invalid period_end");
   }
-  const additions = weeks(markdown);
   const branch = `pi-shipped/${key}`;
   const subject = `pi-shipped: add entry for ${date}`;
   const git = (...args: string[]) => run(portfolio, "git", ...args).trim();
@@ -42,6 +60,7 @@ export function publish(portfolio: string, markdown: string, key: string): void 
   try {
     git("worktree", "add", "--detach", dir, "origin/main");
     attached = true;
+    const additions = weeks(artifactResolver(dir)(markdown));
     const files = new Map<string, string>();
     for (const [end, addition] of additions) {
       const file = `brag/entries/${end}.md`;
